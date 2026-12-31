@@ -1,0 +1,16 @@
+{
+  "name": "FineBoost - Oyun Performans Arttırıcı",
+  "short_name": "FineBoost",
+  "description": "RAM Temizle, Ping Düşür, FPS Arttır",
+  "start_url": "/boost.html",
+  "display": "standalone",
+  "background_color": "#0a0a0a",
+  "theme_color": "#00ff88",
+  "icons": [
+    {
+      "src": "https://cdn-icons-png.flaticon.com/512/808/808439.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

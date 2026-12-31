@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CLIMB CAMERA v2</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box;font-family:system-ui}
+body{background:#0a0a0a;color:white;text-align:center}
+header{padding:30px 20px}
+h1{font-size:42px;letter-spacing:3px} h1 span{color:#00ffcc}
+p.sub{opacity:.6;margin-top:8px;font-size:14px}
+#camWrap{width:min(640px,95vw);margin:15px auto;position:relative;border-radius:20px;overflow:hidden;border:2px solid #222;background:#111;aspect-ratio:4/3}
+video{display:none}
+canvas{width:100%;height:100%;display:block}
+#status{position:absolute;top:10px;left:10px;background:rgba(0,0,0,.7);padding:6px 12px;border-radius:20px;font-size:12px}
+.controls{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;padding:15px}
+button{padding:12px 20px;border:none;border-radius:30px;font-weight:700;cursor:pointer;background:#1a1a1a;color:white;border:1px solid #333}
+button.active{background:#00ffcc;color:black}
+button.rec{background:#ff2d55 !important;color:white}
+button.reset{background:#ffcc00;color:black}
+.downloads{display:flex;flex-wrap:wrap;gap:12px;justify-content:center;padding:10px}
+.downloads a{background:white;color:black;padding:12px 20px;border-radius:12px;text-decoration:none;font-weight:800;font-size:14px}
+footer{opacity:.4;padding:20px;font-size:12px}
+</style>
+</head>
+<body>
+<header><h1>CLIMB <span>CAMERA</span></h1><p class="sub">v2 - Düzeltildi • Karala • Kaldır • Gece PRO • Işınlanma • Portre • OIS</p></header>
+<div id="camWrap">
+  <video id="video" autoplay playsinline muted></video>
+  <canvas id="canvas"></canvas>
+  <div id="status">Kamera Başlatılıyor...</div>
+</div>
+<div class="controls">
+  <button id="btnFoto">📸 Foto Çek</button>
+  <button id="btnKarala">🟦 Karala</button>
+  <button id="btnKaldir">🫥 Kaldır</button>
+  <button id="btnGece">🌙 Gece PRO</button>
+  <button id="btnIsinlanma">✨ Işınlanma</button>
+  <button id="btnPortre">👤 AI Portre</button>
+  <button id="btnOIS">📷 OIS: AÇIK</button>
+  <button id="btnVideo">⏺ Video</button>
+  <button id="btnSifirla" class="reset">↺ Hepsini Sıfırla</button>
+</div>
+<div class="downloads">
+  <a href="#" onclick="alert('Android: Menü > Ana Ekrana Ekle')">⬇ Android</a>
+  <a href="#" onclick="alert('iOS: Paylaş > Ana Ekrana Ekle')">⬇ iOS</a>
+  <a href="#" onclick="alert('Windows: Chrome adres çubuğundaki indir ikonu')">⬇ Windows</a>
+  <a href="#" onclick="alert('Linux: Zaten çalışıyor')">⬇ Linux</a>
+</div>
+<footer>CLIMB CAMERA v2 Web • FinerOS • Mert</footer>
+<script>
+const video=document.getElementById('video');
+const canvas=document.getElementById('canvas');
+const ctx=canvas.getContext('2d');
+const statusEl=document.getElementById('status');
+// AYRI bir kaynak canvas - Ana canvas'i kendi ustune cizme hatasi duzeltildi
+const src=document.createElement('canvas');
+const sctx=src.getContext('2d');
+
+let mode='normal', gece=false, isinlanma=false, portre=false, ois=true;
+let kayit=false, recorder=null, chunks=[];
+let oisX=0, oisY=0;
+
+async function baslat(){
+  try{
+    const stream=await navigator.mediaDevices.getUserMedia({video:{width:640,height:480},audio:false});
+    video.srcObject=stream;
+    video.onloadedmetadata=()=>{
+      canvas.width=video.videoWidth; canvas.height=video.videoHeight;
+      src.width=video.videoWidth; src.height=video.videoHeight;
+      statusEl.textContent='Canlı';
+      loop();
+    };
+  }catch(e){statusEl.textContent='Kamera izni ver kanka!';}
+}
+
+function loop(){
+  requestAnimationFrame(loop);
+  if(video.readyState<2) return;
+  let w=canvas.width, h=canvas.height;
+  // 1. Once videoyu TEMIZ kaynak canvas'a ciz
+  sctx.filter='none'; sctx.globalAlpha=1;
+  sctx.drawImage(video,0,0,w,h);
+  // 2. Ana canvas'i TEMIZLE - hayalet olmasin diye
+  ctx.filter='none'; ctx.globalAlpha=1; ctx.setTransform(1,0,0,1,0,0);
+  ctx.clearRect(0,0,w,h);
+  // 3. OIS: Sadece cok hafif zoom + yumuşatma, random yok
+  ctx.save();
+  if(ois){
+    ctx.translate(w/2,h/2); ctx.scale(1.06,1.06); ctx.translate(-w/2,-h/2);
+  }
+  ctx.drawImage(src,0,0);
+  // 4. Gece PRO: Sadece parlaklik, kendi ustune cizme yok
+  if(gece){
+    ctx.fillStyle='rgba(255,255,255,0.12)';
+    ctx.fillRect(0,0,w,h);
+  }
+  // 5. Isinlanma: Ayri efekt, sadece bir kere
+  if(isinlanma){
+    ctx.save();
+    ctx.globalAlpha=0.18;
+    ctx.filter='hue-rotate(180deg) brightness(1.5)';
+    ctx.drawImage(src,0,0);
+    ctx.restore();
+    ctx.fillStyle='rgba(255,255,255,0.05)';
+    for(let i=0;i<200;i++){ ctx.fillRect(Math.random()*w, Math.random()*h, 1, 1); }
+  }
+  // 6. Karala: Merkeze mozaik - kaynak canvas'tan al
+  if(mode==='karala'){
+    let bw=130, bh=130, x=w/2-bw/2, y=h/2-bh/2;
+    let tmp=document.createElement('canvas'); tmp.width=8; tmp.height=8;
+    let tctx=tmp.getContext('2d');
+    tctx.drawImage(src,x,y,bw,bh,0,0,8,8);
+    ctx.imageSmoothingEnabled=false;
+    ctx.drawImage(tmp,x,y,bw,bh);
+    ctx.imageSmoothingEnabled=true;
+    ctx.strokeStyle='#00ffcc'; ctx.lineWidth=2; ctx.strokeRect(x,y,bw,bh);
+  }
+  // 7. Kaldir: Merkeze bulanik kutu
+  if(mode==='kaldir'){
+    // Cevreden ornek alip bulandir
+    ctx.save();
+    ctx.filter='blur(20px)';
+    ctx.drawImage(src, w/2-80, h/2-80, 160, 160, w/2-80, h/2-80, 160, 160);
+    ctx.restore();
+    ctx.fillStyle='rgba(0,0,0,0.3)'; ctx.fillRect(w/2-80,h/2-80,160,160);
+  }
+  // 8. Portre: Kenar karartma
+  if(portre){
+    let grad=ctx.createRadialGradient(w/2,h/2,80,w/2,h/2,w*0.75);
+    grad.addColorStop(0,'rgba(0,0,0,0)'); grad.addColorStop(1,'rgba(0,0,0,0.6)');
+    ctx.fillStyle=grad; ctx.fillRect(0,0,w,h);
+  }
+  ctx.restore();
+  // Durum yazisi
+  let aktif=[];
+  if(mode!=='normal') aktif.push(mode);
+  if(gece) aktif.push('Gece');
+  if(isinlanma) aktif.push('Işınlanma');
+  if(portre) aktif.push('Portre');
+  statusEl.textContent = aktif.length ? 'Aktif: '+aktif.join(' + ') : 'Canlı - Temiz';
+}
+
+function sifirla(){
+  mode='normal'; gece=false; isinlanma=false; portre=false; ois=true;
+  document.querySelectorAll('.controls button').forEach(b=>b.classList.remove('active'));
+  document.getElementById('btnOIS').textContent='📷 OIS: AÇIK';
+}
+
+document.getElementById('btnKarala').onclick=e=>{mode=mode==='karala'?'normal':'karala'; e.target.classList.toggle('active');};
+document.getElementById('btnKaldir').onclick=e=>{mode=mode==='kaldir'?'normal':'kaldir'; e.target.classList.toggle('active');};
+document.getElementById('btnGece').onclick=e=>{gece=!gece; e.target.classList.toggle('active');};
+document.getElementById('btnIsinlanma').onclick=e=>{isinlanma=!isinlanma; e.target.classList.toggle('active');};
+document.getElementById('btnPortre').onclick=e=>{portre=!portre; e.target.classList.toggle('active');};
+document.getElementById('btnOIS').onclick=e=>{ois=!ois; e.target.textContent=ois?'📷 OIS: AÇIK':'📷 OIS: KAPALI';};
+document.getElementById('btnSifirla').onclick=()=>sifirla();
+document.getElementById('btnFoto').onclick=()=>{
+  let a=document.createElement('a'); a.download='climb_foto.png'; a.href=canvas.toDataURL(); a.click();
+};
+document.getElementById('btnVideo').onclick=e=>{
+  if(!kayit){
+    chunks=[]; let s=canvas.captureStream(30); recorder=new MediaRecorder(s);
+    recorder.ondataavailable=ev=>chunks.push(ev.data);
+    recorder.onstop=()=>{let b=new Blob(chunks,{type:'video/webm'}); let a=document.createElement('a'); a.href=URL.createObjectURL(b); a.download='climb_video.webm'; a.click();};
+    recorder.start(); kayit=true; e.target.classList.add('rec'); e.target.textContent='⏹ Durdur';
+  } else { recorder.stop(); kayit=false; e.target.classList.remove('rec'); e.target.textContent='⏺ Video'; }
+};
+baslat();
+</script>
+</body>
+</html>
